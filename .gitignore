@@ -1,0 +1,34 @@
+# Virtuální prostředí (zvlášť pro Linux a Windows kvůli přenositelnosti)
+.venv/
+.venv-linux/
+.venv-win/
+python-win/
+
+# Python cache & testy
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Sestavení EXE / binárky
+build/
+dist/
+*.spec
+
+# Stažená média, náhledy a stažené velké modely
+outputs/*
+!outputs/.gitkeep
+models/*
+!models/.gitkeep
+
+# Osobní nastavení a vlastní pozadí uživatele (aplikace si je vytvoří sama)
+config.json
+config.json.tmp
+assets/background.*
+
+# Rozpracovaná stahování
+*.part
+*.ytdl
+
+# Vlastní přibalené binárky (ffmpeg, yt-dlp, deno) se do repozitáře nedávají
+bin/*
+!bin/README.txt

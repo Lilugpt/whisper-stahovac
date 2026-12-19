@@ -1,0 +1,3 @@
+# Volitelné rozšíření pro lokální Whisper přepis řeči do TXT / SRT / VTT / JSON
+# (Instalátory Instalovat_Linux.sh a Instalovat_Windows.bat nainstalují CUDA PyTorch automaticky, pokud najdou NVIDIA GPU)
+openai-whisper>=20240930

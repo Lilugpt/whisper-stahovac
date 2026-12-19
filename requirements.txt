@@ -1,0 +1,6 @@
+# Základní závislosti pro GUI, stahování médií a integrovaný přehrávač (Linux + Windows)
+PyQt6>=6.5.0
+yt-dlp>=2025.1.1
+imageio-ffmpeg>=0.5.1
+curl_cffi>=0.7.0
+tqdm>=4.66.0
