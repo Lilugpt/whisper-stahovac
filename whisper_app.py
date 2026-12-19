@@ -94,6 +94,12 @@ def main(argv=None) -> int:
     if args.check:
         return _run_check()
 
+    if args.download or args.transcribe:
+        # Stejně jako okno aplikace začni naposledy funkčním YouTube klientem (zrychlí stahování)
+        from whisper_stahovac.downloader import set_preferred_yt_client
+        from whisper_stahovac.paths import load_config
+        set_preferred_yt_client(str(load_config().get("preferred_yt_client") or ""))
+
     if args.download:
         from whisper_stahovac.downloader import download_media
         res = download_media(

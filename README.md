@@ -33,6 +33,7 @@ Stačí spustit:
 ./Spustit.sh
 ```
 Při prvním spuštění (nebo po přesunu složky na jiný Linux) se automaticky vytvoří `.venv-linux` a nainstalují potřebné knihovny (včetně PyTorche pro grafiku NVIDIA, pokud ji počítač má).
+Plná instalace stáhne zhruba 3 GB a na disku zabere asi 6 GB (většinu tvoří PyTorch); na rychlém připojení trvá pár minut. Modely Whisperu se stahují až při prvním použití (např. `small` asi 460 MB, `turbo` asi 1,5 GB).
 
 Pokud chceš jen stahovač bez přepisu řeči (menší instalace bez PyTorche):
 ```bash

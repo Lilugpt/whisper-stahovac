@@ -81,6 +81,48 @@ def _looks_like_cookie_error(err: Exception) -> bool:
     return any(h in low for h in _COOKIE_ERROR_HINTS)
 
 
+def is_collection_url_for(url: str) -> bool:
+    """Pozná odkaz na celý playlist / kanál / profil (stahuje se jako kolekce).
+    Odkazy typu youtube.com/@kanal/live nebo /live/<id> jsou JEDNO (živé) video, ne kolekce:
+    musí projít kontrolou živého přenosu, jinak by se začal stahovat nekonečný stream."""
+    u = (url or "").lower()
+    if re.search(r"/live(?:[/?#]|$)", u):
+        return False
+    return (
+        "/users/" in u
+        or "/channel/" in u
+        or "/playlist" in u
+        or "/channels/" in u
+        or "/profiles/" in u
+        or "/@" in u
+        or ("list=" in u and "watch?v=" not in u)
+    )
+
+
+def _remove_dir_if_empty(folder) -> bool:
+    """Smaže složku jen tehdy, když je úplně prázdná. Vrací True, pokud byla smazána."""
+    try:
+        p = Path(folder)
+        if p.is_dir() and not any(p.iterdir()):
+            p.rmdir()
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def _friendly_transcribe_error(source: str, err: Exception) -> str:
+    """Z dlouhého výpisu ffmpeg / Whisperu udělá krátkou srozumitelnou hlášku."""
+    name = Path(str(source)).name
+    low = str(err).lower()
+    if "does not contain any stream" in low or "output file does not contain" in low:
+        return f"❌ {name}: soubor nemá zvukovou stopu (němé video) — není co přepsat."
+    if "no such file" in low or "does not exist" in low:
+        return f"❌ {name}: soubor nebyl nalezen."
+    first = next((ln.strip() for ln in str(err).splitlines() if ln.strip()), str(err))
+    return f"❌ Chyba přepisu ({name}): {first[:200]}"
+
+
 class InfoFetchThread(QThread):
     info_ready = pyqtSignal(dict)
     info_error = pyqtSignal(str)
@@ -219,6 +261,8 @@ class TranscribeWorker(QThread):
         self.total_count = len(file_list)
         self._whisper_fp16 = False
         self._finished_emitted = False
+        # Cesty skutečně uložených přepisů (TXT/SRT/VTT/JSON) — podle nich se pozná úspěch
+        self.exported_files: List[str] = []
 
     def add_item(self, filepath: str, fmt: Optional[str] = None) -> bool:
         with self._lock:
@@ -561,7 +605,14 @@ class TranscribeWorker(QThread):
                     stopped_by_user = True
                     break
                 except Exception as e:
-                    self.log(f"❌ Chyba: {e}")
+                    self.log(_friendly_transcribe_error(actual_audio, e))
+
+            if not item_success:
+                # Nepovedený přepis nemá nechávat prázdnou složku (např. u němého videa)
+                for target, _del in audio_targets:
+                    folder = self.yt_folder_map.get(target)
+                    if folder is not None:
+                        _remove_dir_if_empty(folder)
 
             self.item_finished_signal.emit(filepath, item_success)
             if stopped_by_user:
@@ -620,15 +671,7 @@ class TranscribeWorker(QThread):
         is_youtube = "youtube.com" in url_lower or "youtu.be" in url_lower
         is_tiktok = "tiktok.com" in url_lower or "vm.tiktok.com" in url_lower
 
-        is_collection_url = (
-            "/users/" in url_lower
-            or "/channel/" in url_lower
-            or "/playlist" in url_lower
-            or "/channels/" in url_lower
-            or "/profiles/" in url_lower
-            or "/@" in url_lower
-            or ("list=" in url_lower and "watch?v=" not in url_lower)
-        )
+        is_collection_url = is_collection_url_for(url_lower)
         if allow_playlist is None:
             allow_playlist = self.options.get("allow_playlist", None)
 
@@ -687,8 +730,11 @@ class TranscribeWorker(QThread):
             "socket_timeout": 30,
             "http_chunk_size": 10_485_760,
             "progress_hooks": [_hook],
-            "noprogress": False,
+            # Průběh se ukazuje v okně přes progress_hooks; textový ukazatel by jen zaplevelil konzoli / výstup JSON.
+            "noprogress": True,
             "js_runtimes": get_js_runtimes(),
+            # Pojistka i pro playlisty a kanály: živé přenosy (nekonečné) a ohlášené premiéry přeskočit.
+            "match_filter": _ydl.utils.match_filter_func("!is_live & live_status!=?is_upcoming"),
         }
         if ffmpeg_path:
             base_opts["ffmpeg_location"] = ffmpeg_path
@@ -719,7 +765,7 @@ class TranscribeWorker(QThread):
 
         if not is_playlist:
             try:
-                probe_opts = {k: v for k, v in base_opts.items() if k != "progress_hooks"}
+                probe_opts = {k: v for k, v in base_opts.items() if k not in ("progress_hooks", "match_filter")}
                 with _ydl.YoutubeDL(probe_opts) as ydl:
                     pre = ydl.extract_info(url, download=False, process=False) or {}
                     hops = 0
@@ -864,6 +910,10 @@ class TranscribeWorker(QThread):
                     found_videos.append(str(video_folder / f))
         if found_videos and not video_path:
             video_path = found_videos[0]
+
+        # Nepovedené stažení nemá ve výstupní složce nechávat prázdné složky typu 1797702293_40e63c
+        if video_folder and _remove_dir_if_empty(video_folder):
+            video_folder = None
 
         self.progress_signal.emit(0.0, "", "")
         return {
@@ -1037,6 +1087,7 @@ class TranscribeWorker(QThread):
         if self.options.get("export_txt", True):
             path = out_dir / f"{base_name}.txt"
             path.write_text(full_text, encoding="utf-8")
+            self.exported_files.append(str(path))
             self.log(f"   💾 {path.name}")
         if self.options.get("export_srt", True):
             path = out_dir / f"{base_name}.srt"
@@ -1045,6 +1096,7 @@ class TranscribeWorker(QThread):
                     start = self.format_time(seg["start"], ",")
                     end = self.format_time(seg["end"], ",")
                     f.write(f"{i}\n{start} --> {end}\n{seg['text'].strip()}\n\n")
+            self.exported_files.append(str(path))
             self.log(f"   💾 {path.name}")
         if self.options.get("export_vtt", False):
             path = out_dir / f"{base_name}.vtt"
@@ -1054,6 +1106,7 @@ class TranscribeWorker(QThread):
                     start = self.format_time(seg["start"], ".")
                     end = self.format_time(seg["end"], ".")
                     f.write(f"{start} --> {end}\n{seg['text'].strip()}\n\n")
+            self.exported_files.append(str(path))
             self.log(f"   💾 {path.name}")
         if self.options.get("export_json", False):
             path = out_dir / f"{base_name}.json"
@@ -1066,6 +1119,7 @@ class TranscribeWorker(QThread):
                 ],
             }
             path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            self.exported_files.append(str(path))
             self.log(f"   💾 {path.name}")
 
     @staticmethod
@@ -1237,34 +1291,34 @@ def transcribe_media(
     worker.log_signal.connect(logs.append)
     worker.run()
 
-    stem = Path(source).stem if not source.startswith("http") else "prepis"
-    txt_path = Path(out_dir) / f"{stem}.txt"
-    srt_path = Path(out_dir) / f"{stem}.srt"
-
-    if not txt_path.exists():
-        for p in sorted(Path(out_dir).rglob("*.txt"), key=lambda x: x.stat().st_mtime, reverse=True):
-            if time.time() - p.stat().st_mtime < 120:
-                txt_path = p
-                srt_cand = p.with_suffix(".srt")
-                if srt_cand.exists():
-                    srt_path = srt_cand
-                break
+    # Úspěch = tento běh skutečně uložil přepis (dřív se hledal "nějaký nedávný .txt" ve složce,
+    # takže u chybějícího souboru nebo němého videa to hlásilo úspěch s textem z jiného souboru).
+    exported = [Path(p) for p in worker.exported_files if Path(p).is_file()]
+    txt_path = next((p for p in exported if p.suffix == ".txt"), None)
+    srt_path = next((p for p in exported if p.suffix == ".srt"), None)
 
     text_preview = ""
-    if txt_path.exists():
+    if txt_path is not None:
         try:
             text_preview = txt_path.read_text(encoding="utf-8", errors="ignore")[:600]
         except OSError:
             pass
 
-    return {
-        "success": bool(text_preview or txt_path.exists() or srt_path.exists()),
+    res: Dict[str, Any] = {
+        "success": bool(exported),
         "source": source,
         "model": model,
         "language": language,
         "output_dir": out_dir,
-        "txt_file": str(txt_path) if txt_path.exists() else None,
-        "srt_file": str(srt_path) if srt_path.exists() else None,
+        "txt_file": str(txt_path) if txt_path else None,
+        "srt_file": str(srt_path) if srt_path else None,
+        "files": [str(p) for p in exported],
         "text_preview": text_preview,
         "logs": logs[-8:],
     }
+    if not exported:
+        res["error"] = next(
+            (ln.strip() for ln in reversed(logs) if ln.strip().startswith(("❌", "⚠️"))),
+            "Přepis se nepodařil.",
+        )
+    return res

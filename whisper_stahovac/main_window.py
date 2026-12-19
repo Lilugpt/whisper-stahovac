@@ -974,6 +974,12 @@ class WhisperWidget(QWidget):
         if typed:
             try:
                 Path(typed).mkdir(parents=True, exist_ok=True)
+                if Path(typed).resolve() != Path(self.output_folder).resolve():
+                    # Ručně přepsaná výstupní složka: galerie "Dřív stažené" musí sledovat tu novou
+                    self.gallery.set_cleared_after(0.0)
+                    self.config["gallery_cleared_at"] = 0.0
+                    self.output_folder = Path(typed)
+                    self.gallery.set_folder(self.output_folder)
                 self.output_folder = Path(typed)
             except OSError as e:
                 self.log(f"⚠️ Neplatná výstupní složka '{typed}' ({e}), používám {self.output_folder}")
