@@ -1,0 +1,33 @@
+WHISPER STAHOVAČ – jak spustit (zdarma, GPL-3.0)
+=================================================
+
+Nic předem neinstaluj. Program si při prvním spuštění sám stáhne všechno,
+co potřebuje, do své složky. Do systému nic nepřidává.
+
+WINDOWS 10 / 11 (64bitové)
+1. Klikni na stažený ZIP pravým tlačítkem a vyber „Extrahovat vše“.
+   (Ze zavřeného ZIPu program spustit nejde.)
+2. Otevři rozbalenou složku a dvakrát klikni na  Spustit.bat
+3. Když Windows ukážou modré okno „Systém Windows ochránil váš počítač“,
+   klikni na „Další informace“ a pak „Přesto spustit“. Ukazují ho u programů
+   z internetu, které nemají placený podpis.
+4. Poprvé se v černém okně stahuje asi 1 GB (s grafikou NVIDIA asi 3,5 GB).
+   Podle internetu to trvá 5 až 30 minut. Okno nezavírej, program se pak
+   otevře sám. Příště už naběhne hned.
+
+LINUX
+1. Rozbal ZIP a ve složce spusť v terminálu:  bash Spustit.sh
+2. Poprvé se stáhne asi 1 GB (s grafikou NVIDIA asi 3,5 GB). Když v systému
+   chybí knihovny pro okno, zeptá se na heslo a doplní je.
+
+KDYŽ SE NĚCO NEPOVEDE
+- Spusť program znovu. Instalace naváže a doplní, co chybí.
+- Místo na disku: asi 4 GB, s grafikou NVIDIA asi 9 GB.
+- Pořád nic? Pošli soubor instalace.log (případně chyba.log) z této složky na
+  https://github.com/Lilugpt/whisper-stahovac/issues
+
+ODINSTALOVÁNÍ
+Smaž celou složku. Nic jiného v počítači nezůstane.
+
+Stahuj jen videa, ke kterým máš práva (vlastní, volně šiřitelná nebo se svolením autora).
+Nejnovější verze a zdrojový kód: https://github.com/Lilugpt/whisper-stahovac

@@ -434,7 +434,8 @@ class TranscribeWorker(QThread):
             self._whisper_fp16 = (device == "cuda")
         except ImportError:
             self.log("❌ Knihovna 'openai-whisper' nebo 'torch' není nainstalována.")
-            self.log("   💡 Spusť Instalovat_Linux.sh / Instalovat_Windows.bat nebo odškrtni TXT/SRT/VTT/JSON pro čisté stahování.")
+            self.log("   💡 Zavři aplikaci a spusť ji znovu přes Spustit, chybějící části se doinstalují samy.")
+            self.log("   Nebo odškrtni TXT/SRT/VTT/JSON a jen stahuj.")
             return
         except Exception as e:
             self.log(f"❌ Chyba načtení Whisperu: {e}")

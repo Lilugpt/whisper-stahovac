@@ -1,0 +1,4 @@
+# Windows dávky musí mít CRLF a linuxové skripty LF, ať je stáhne kdokoli kdekoli
+*.bat -text
+JAK-SPUSTIT.txt -text
+*.sh text eol=lf

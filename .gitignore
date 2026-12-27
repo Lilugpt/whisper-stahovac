@@ -3,6 +3,12 @@
 .venv-linux/
 .venv-win/
 python-win/
+python-win.tmp/
+python-linux/
+python-linux.tmp/
+
+# Záznamy z instalace a spuštění
+*.log
 
 # Python cache & testy
 __pycache__/

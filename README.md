@@ -21,32 +21,40 @@ Samostatná přenositelná aplikace (PyQt6) pro stahování videí a zvuku z int
 - **Přehrávač, prohlížeč médií a galerie**: klik na časovou osu, hlasitost, rychlost `0.5×–2.0×`, celá obrazovka dvojklikem (`Esc` zpět), dlaždice dříve stažených videí s náhledy.
 - **20 barevných motivů** (klik na květ krásenky) a **vlastní obrázek na pozadí** (tlačítko 🖤 ho zkopíruje do `assets/`).
 - **Přenositelnost mezi Linuxem a Windows**:
-  - Oddělená prostředí `.venv-linux` a `.venv-win` (celou složku můžeš mít na USB flashce a spouštět na obou systémech).
+  - Oddělená prostředí `.venv-linux` a `python-win` (celou složku můžeš mít na USB flashce a spouštět na obou systémech).
   - Relativní cesty v `config.json` + ochrana před cestami z jiného systému (`C:\...` vs `/home/...`).
   - `ffmpeg` se najde nebo doplní automaticky (i na čerstvých Windows bez ruční instalace).
 
 ---
 
-## 🚀 Spuštění na Linuxu
-Stačí spustit:
+## 🚀 Spuštění
+**Nic předem neinstaluj, ani Python.** Při prvním spuštění si aplikace stáhne všechno potřebné do vlastní složky a vyzkouší, že to funguje. Do systému nic nepřidává, odinstaluješ ji smazáním složky.
+
+### 🪟 Windows 10 / 11 (64bitové)
+1. ZIP nejdřív **rozbal** (pravé tlačítko → *Extrahovat vše*).
+2. Dvakrát klikni na **`Spustit.bat`**.
+3. Když se objeví modré okno „Systém Windows ochránil váš počítač“, klikni na *Další informace* → *Přesto spustit* (program nemá placený podpis).
+
+### 🐧 Linux
 ```bash
 ./Spustit.sh
 ```
-Při prvním spuštění (nebo po přesunu složky na jiný Linux) se automaticky vytvoří `.venv-linux` a nainstalují potřebné knihovny (včetně PyTorche pro grafiku NVIDIA, pokud ji počítač má).
-Plná instalace stáhne zhruba 3 GB a na disku zabere asi 6 GB (většinu tvoří PyTorch); na rychlém připojení trvá pár minut. Modely Whisperu se stahují až při prvním použití (např. `small` asi 460 MB, `turbo` asi 1,5 GB).
+Použije se Python ze systému, a když vhodný není, stáhne se vlastní. Chybějící systémové knihovny pro okno se doplní přes `apt`, `dnf`, `zypper` nebo `pacman` (systém se zeptá na heslo).
 
-Pokud chceš jen stahovač bez přepisu řeči (menší instalace bez PyTorche):
-```bash
-./Instalovat_Linux.sh --bez-whisper
-```
+### Co se stáhne
+| | Stáhne se | Na disku |
+|---|---|---|
+| Bez grafiky NVIDIA | asi 1 GB | asi 3 GB |
+| S grafikou NVIDIA | asi 3,5 GB | asi 8 GB |
 
-## 🪟 Spuštění na Windows (10 / 11)
-Stačí dvakrát kliknout na **`Spustit.bat`**.
-- Při prvním spuštění automaticky připraví `.venv-win` (vyžaduje nainstalovaný Python 3.10–3.13, např. `winget install Python.Python.3.12`) a pak aplikaci otevře bez černého okna příkazového řádku.
-- Pro instalaci bez Whisperu a PyTorche spusť z příkazového řádku `Instalovat_Windows.bat --bez-whisper`.
+Patří k tomu Python, okno aplikace, `yt-dlp`, `ffmpeg`, `deno` (pomocník pro YouTube), PyTorch podle tvé grafiky, Whisper a model `small`. Větší modely se stáhnou, až je poprvé vybereš (`turbo` asi 1,6 GB, pro češtinu nejlepší poměr rychlosti a kvality).
+
+Když se stahování přeruší nebo něco chybí, stačí aplikaci spustit znovu a doplní se to. Podrobný záznam je v `instalace.log`.
+
+Jen stahovač bez přepisu řeči (asi 250 MB): `./Instalovat_Linux.sh --bez-whisper`, na Windows `Instalovat_Windows.bat --bez-whisper`.
 
 ## 🎒 Přenos na jiný počítač / USB flashku
-1. Zkopíruj složku aplikace (složky `.venv-linux` a `.venv-win` kopírovat **nemusíš**, na cílovém počítači se vytvoří znovu).
+1. Zkopíruj složku aplikace (složky `python-win`, `python-linux` a `.venv-linux` kopírovat **nemusíš**, na cílovém počítači se vytvoří znovu).
 2. Pro přepis bez internetu nakopíruj stažené modely Whisperu (`.pt`, např. `small.pt`, `large-v3-turbo.pt`) do složky `models/whisper/`.
 3. Vlastní programy (`ffmpeg`, `yt-dlp`, `deno`) můžeš vložit do složky `bin/`.
 4. Volitelně lze aplikaci zabalit do samostatné složky bez nutnosti Pythonu přes `python build_exe.py` (vyžaduje `pip install pyinstaller`). Pokud takový balíček šíříš dál, platí pro něj také GPL v3 a licence přibalených knihoven.
@@ -65,7 +73,7 @@ Copyright © 2026 Lilugpt
 Tento program je svobodný software: můžeš ho šířit a upravovat podle podmínek licence **GNU General Public License verze 3** (plné znění v souboru [LICENSE](LICENSE)). Program je poskytován bez jakékoli záruky.
 
 ### Použité knihovny a jejich licence
-Aplikace je nepřibaluje do repozitáře; instalátory je stáhnou z oficiálních zdrojů (PyPI, PyTorch).
+Aplikace je nepřibaluje do repozitáře; instalátory je stáhnou z oficiálních zdrojů (PyPI, PyTorch, NuGet).
 
 | Knihovna | Licence |
 |---|---|
@@ -78,5 +86,8 @@ Aplikace je nepřibaluje do repozitáře; instalátory je stáhnou z oficiální
 | [FFmpeg](https://ffmpeg.org/) (dodává imageio-ffmpeg) | GPL v3 |
 | [curl_cffi](https://github.com/lexiforest/curl_cffi) | MIT |
 | [tqdm](https://github.com/tqdm/tqdm) | MPL-2.0 a MIT |
+| [Deno](https://deno.com/) | MIT |
+| [Python](https://www.python.org/) (na Windows, na Linuxu jen když v systému chybí) | PSF License |
+| [Microsoft Visual C++ Runtime](https://pypi.org/project/msvc-runtime/) (jen Windows) | Microsoft Visual Studio Redistributable |
 
 Ikona aplikace (květ krásenky) je kreslená přímo kódem aplikace.

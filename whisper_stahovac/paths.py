@@ -13,6 +13,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -52,7 +53,8 @@ PLAYER_VIDEO_EXTS = {
 # Pořadí ROZHODUJE o kvalitě YouTube formátů!
 YT_CLIENTS = ("web_embedded", "android", "ios", "visionos", "mweb", "web")
 AUTO_UPDATE_PACKAGES = [
-    ("yt-dlp", "yt_dlp"),
+    # S doplňky: yt-dlp-ejs musí mít přesně verzi, kterou nový yt-dlp čeká
+    ("yt-dlp[default,curl-cffi,deno]", "yt_dlp"),
     ("imageio-ffmpeg", "imageio_ffmpeg"),
     ("openai-whisper", "whisper"),
 ]
@@ -404,8 +406,35 @@ def get_ffmpeg_exe(refresh: bool = False) -> Optional[str]:
     return None
 
 
+_CERTIFIKATY_HOTOVE = False
+
+
+def zajisti_certifikaty() -> None:
+    """Přidá k certifikátům systému ještě ty z balíčku certifi. Na čerstvých Windows a u vlastního
+    Pythonu na Linuxu jinak stahování modelu Whisperu končí chybou CERTIFICATE_VERIFY_FAILED.
+    Systémové zůstávají, protože přes ně fungují antiviry a firemní sítě."""
+    global _CERTIFIKATY_HOTOVE
+    if _CERTIFIKATY_HOTOVE:
+        return
+    _CERTIFIKATY_HOTOVE = True
+    try:
+        import ssl
+        import certifi  # type: ignore
+        puvodni = ssl._create_default_https_context
+
+        def _kontext(*args, **kwargs):
+            ctx = puvodni(*args, **kwargs)
+            ctx.load_verify_locations(cafile=certifi.where())
+            return ctx
+
+        ssl._create_default_https_context = _kontext
+    except Exception:
+        pass
+
+
 def init_runtime_environment() -> Optional[str]:
-    """Inicializuje PATH pro lokální binárky v bin/ a zajistí ffmpeg."""
+    """Inicializuje PATH pro lokální binárky v bin/, certifikáty a zajistí ffmpeg."""
+    zajisti_certifikaty()
     bin_dir = get_bin_dir()
     if bin_dir.is_dir():
         _prepend_to_path(str(bin_dir))
@@ -428,12 +457,19 @@ def get_yt_dlp_cmd() -> List[str]:
 
 
 def get_js_runtimes() -> Dict[str, dict]:
-    """JS runtimes pro yt-dlp YouTube EJS (preferuje dostupné v PATH / bin/)."""
+    """Pomocník (JS runtime), bez kterého yt-dlp nepřečte část videí z YouTube.
+    Pořadí: <APP_DIR>/bin/deno → deno nainstalované s aplikací → deno, node a bun ze systému."""
+    exe_name = "deno.exe" if sys.platform == "win32" else "deno"
     found: Dict[str, dict] = {}
+    for folder in (get_bin_dir(), Path(sysconfig.get_path("scripts"))):
+        if (folder / exe_name).is_file():
+            found["deno"] = {"path": str(folder / exe_name)}
+            break
     for rt in ("deno", "node", "bun"):
-        if shutil.which(rt):
-            found[rt] = {}
-    return found or {"deno": {}, "node": {}, "bun": {}}
+        path = shutil.which(rt)
+        if path and rt not in found:
+            found[rt] = {"path": path}
+    return found
 
 
 def check_curl_cffi() -> Tuple[bool, Any]:

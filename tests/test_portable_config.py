@@ -130,6 +130,8 @@ class PortablePathsTests(unittest.TestCase):
         self.assertEqual(downloader.browser_cookie_tuple("Firefox"), ("firefox",))
 
     def test_stylesheet_quotes_checkmark_url_for_paths_with_spaces(self):
+        from PyQt6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])  # bez ní fajfku nejde nakreslit
         css = themes.build_stylesheet()
         self.assertIn('image: url("', css)
 

@@ -20,11 +20,55 @@ import argparse
 import importlib.util
 import json
 import multiprocessing
+import os
 import platform
 import shutil
 import sys
+import traceback
+from pathlib import Path
 
 multiprocessing.freeze_support()
+
+
+def _priprav_vystup() -> None:
+    """Na Windows běží okno přes pythonw.exe, kde sys.stdout a sys.stderr vůbec nejsou.
+    Knihovny, které do nich píšou (ukazatel průběhu při stahování modelu Whisperu), by spadly."""
+    for proud in (sys.stdout, sys.stderr):
+        try:  # výpis do souboru má na Windows kódování bez háčků a program by na nich spadl
+            proud.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        vystup = open(Path(__file__).resolve().parent / "posledni-spusteni.log", "w",
+                      encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        vystup = open(os.devnull, "w", encoding="utf-8")
+    sys.stdout = sys.stdout or vystup
+    sys.stderr = sys.stderr or vystup
+
+
+def _oznam_pad() -> None:
+    """Když se okno vůbec neotevře, řekni proč. Bez konzole by jinak nebylo vidět nic."""
+    popis = traceback.format_exc()
+    try:
+        (Path(__file__).resolve().parent / "chyba.log").write_text(popis, encoding="utf-8")
+    except OSError:
+        pass
+    print(popis, file=sys.stderr)
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(
+            None,
+            "Aplikaci se nepodařilo spustit.\n\n"
+            "Spusť Instalovat_Windows.bat, doplní chybějící části.\n"
+            "Když to nepomůže, pošli autorovi soubor chyba.log z této složky.\n\n"
+            + popis.strip().splitlines()[-1][:300],
+            "Whisper Stahovač", 0x10)
+
+
+_priprav_vystup()
 
 
 def _run_check() -> int:
@@ -67,7 +111,7 @@ def _run_check() -> int:
     print(f"curl_cffi:    {'OK' if curl_ok else 'volitelné (není)'}")
     print(f"ffmpeg:       {ffmpeg or 'CHYBÍ'}")
     print(f"ffmpeg v PATH:{shutil.which('ffmpeg') or 'ne'}")
-    print(f"JS runtimes:  {', '.join(get_js_runtimes().keys())}")
+    print(f"Pro YouTube:  {', '.join(get_js_runtimes().keys()) or 'CHYBÍ deno (část videí nepůjde stáhnout)'}")
     print(f"Whisper:      {'OK' if _has('whisper') else 'nenainstalován (stahování funguje i bez něj)'}")
     print(f"PyTorch/GPU:  {cuda_info}")
     return 0
@@ -126,13 +170,17 @@ def main(argv=None) -> int:
         return 0 if res.get("success") else 1
 
     # Standardní grafický režim (PyQt6)
-    from PyQt6.QtWidgets import QApplication
-    from whisper_stahovac.main_window import WhisperMainWindow
+    try:
+        from PyQt6.QtWidgets import QApplication
+        from whisper_stahovac.main_window import WhisperMainWindow
 
-    app = QApplication(sys.argv)
-    app.setStyle("Fusion")
-    win = WhisperMainWindow(enable_auto_update=not args.no_update)
-    win.show()
+        app = QApplication(sys.argv)
+        app.setStyle("Fusion")
+        win = WhisperMainWindow(enable_auto_update=not args.no_update)
+        win.show()
+    except Exception:
+        _oznam_pad()
+        return 1
     return app.exec()
 
 

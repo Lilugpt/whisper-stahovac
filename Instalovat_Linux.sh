@@ -1,86 +1,86 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Připraví aplikaci do její vlastní složky (.venv-linux, případně python-linux).
+# Všechno ostatní dělá společná instalace.py. Odinstalace = smazat složku aplikace.
+set -uo pipefail
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-cd "$SCRIPT_DIR"
+SLOZKA="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+cd "$SLOZKA" || exit 1
+VENV="$SLOZKA/.venv-linux"
+VLASTNI="$SLOZKA/python-linux"
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1
 
-VENV_DIR="$SCRIPT_DIR/.venv-linux"
-INSTALL_WHISPER=1
-for arg in "$@"; do
-    case "$arg" in
-        --bez-whisper|--no-whisper)
-            INSTALL_WHISPER=0
-            ;;
-    esac
-done
-
-echo "==============================================================="
-echo "  Whisper Stahovač & Přepisovač — Instalace pro Linux"
-echo "==============================================================="
-echo ""
-
-# Najdi Python 3.10+
-PYTHON_BIN=""
-for cand in python3 python3.13 python3.12 python3.11 python3.10; do
-    if command -v "$cand" >/dev/null 2>&1; then
-        if "$cand" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
-            PYTHON_BIN="$(command -v "$cand")"
-            break
-        fi
-    fi
-done
-
-if [ -z "$PYTHON_BIN" ]; then
-    echo "CHYBA: Nebyl nalezen Python 3.10 nebo novější."
-    echo "Nainstaluj ho např.: sudo apt update && sudo apt install -y python3 python3-venv python3-pip"
+if [ ! -f "$SLOZKA/instalace.py" ]; then
+    echo "CHYBA: Vedle tohoto souboru chybí zbytek aplikace. Rozbal celý ZIP a spusť Spustit.sh z rozbalené složky."
     exit 1
 fi
 
-echo "Používám Python: $PYTHON_BIN ($("$PYTHON_BIN" --version))"
+echo "==============================================================="
+echo "  Whisper Stahovač — příprava při prvním spuštění"
+echo "  Stáhne se všechno potřebné: 1 GB, s kartou NVIDIA asi 3,5 GB."
+echo "==============================================================="
+echo ""
 
-# Ověř, zda stávající .venv-linux funguje (po přesunu složky na jiný PC může být neplatné)
-if [ -d "$VENV_DIR" ]; then
-    if ! "$VENV_DIR/bin/python" -c "import sys" >/dev/null 2>&1; then
-        echo "Stávající .venv-linux je po přesunu neplatné — vytvářím nové..."
-        rm -rf "$VENV_DIR"
-    fi
-fi
+vyhovuje() {
+    "$1" -c 'import sys, venv, ensurepip, ssl, ctypes; sys.exit(not ((3, 11) <= sys.version_info[:2] <= (3, 14) and sys.maxsize > 2**32))' >/dev/null 2>&1
+}
 
-if [ ! -d "$VENV_DIR" ]; then
-    echo "Vytvářím přenosné prostředí .venv-linux..."
-    if ! "$PYTHON_BIN" -m venv "$VENV_DIR"; then
-        echo "CHYBA: Nepodařilo se vytvořit virtuální prostředí (chybí balíček python3-venv?)."
-        echo "Zkus: sudo apt install -y python3-venv"
-        exit 1
-    fi
-fi
-
-VENV_PY="$VENV_DIR/bin/python"
-echo "Aktualizuji pip..."
-"$VENV_PY" -m pip install --upgrade pip wheel setuptools
-
-echo "Instaluji základní knihovny (PyQt6, yt-dlp, imageio-ffmpeg, curl_cffi, tqdm)..."
-"$VENV_PY" -m pip install -r "$SCRIPT_DIR/requirements.txt"
-
-if [ "$INSTALL_WHISPER" -eq 1 ]; then
-    echo ""
-    if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
-        echo "Detekována NVIDIA GPU — instaluji PyTorch s CUDA podporou..."
-        "$VENV_PY" -m pip install torch --index-url https://download.pytorch.org/whl/cu124 || \
-            "$VENV_PY" -m pip install torch
+stahni() { # adresa soubor
+    if command -v curl >/dev/null 2>&1; then
+        curl -L --fail --retry 4 --connect-timeout 20 -# -o "$2" "$1"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q --show-progress --progress=bar:force --tries=4 -O "$2" "$1"
     else
-        echo "NVIDIA GPU nebyla detekována — instaluji PyTorch (CPU)..."
-        "$VENV_PY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu || \
-            "$VENV_PY" -m pip install torch
+        echo "CHYBA: Chybí program curl i wget. Doplň jeden z nich, například: sudo apt install -y curl"
+        return 1
     fi
-    echo "Instaluji openai-whisper..."
-    "$VENV_PY" -m pip install -r "$SCRIPT_DIR/requirements-whisper.txt"
-else
-    echo "Přeskakuji instalaci Whisper/PyTorch (--bez-whisper). Stahování videí/MP3 bude plně funkční."
+}
+
+vlastni_python() {
+    [ -x "$VLASTNI/bin/python3" ] && vyhovuje "$VLASTNI/bin/python3" && return 0
+    local otisk
+    case "$(uname -m)" in
+        x86_64)  otisk=ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7 ;;
+        aarch64) otisk=6ba18019c976442543df14609e3c8d32943a85dff417900cea3fc9290a61748d ;;
+        *) echo "CHYBA: Pro procesor $(uname -m) hotový Python nemám. Nainstaluj Python 3.11 nebo novější."; return 1 ;;
+    esac
+    echo "Vhodný Python v systému není, stahuji vlastní do složky aplikace (32 MB)..."
+    local docasna="$SLOZKA/python-linux.tmp"
+    rm -rf "$docasna" "$VLASTNI"
+    mkdir -p "$docasna" || return 1
+    stahni "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-$(uname -m)-unknown-linux-gnu-install_only_stripped.tar.gz" \
+        "$docasna/python.tar.gz" \
+        && echo "$otisk  $docasna/python.tar.gz" | sha256sum -c --quiet - \
+        && tar -xzf "$docasna/python.tar.gz" -C "$docasna" \
+        && mv "$docasna/python" "$VLASTNI"
+    rm -rf "$docasna"
+    [ -x "$VLASTNI/bin/python3" ] && vyhovuje "$VLASTNI/bin/python3"
+}
+
+# Po přesunu složky nebo povýšení systému může být staré prostředí nepoužitelné
+if [ -e "$VENV" ] && ! "$VENV/bin/python" -c 'import sys, ssl; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1; then
+    echo "Staré prostředí .venv-linux už nefunguje, vytvářím nové..."
+    rm -rf "$VENV"
 fi
 
-echo ""
-echo "Ověřuji instalaci:"
-"$VENV_PY" "$SCRIPT_DIR/whisper_app.py" --check
-echo ""
-echo "Hotovo! Aplikaci teď spustíš přes ./Spustit.sh"
+if [ ! -e "$VENV" ]; then
+    PYTHON=""
+    for kandidat in python3.13 python3.12 python3 python3.14 python3.11; do
+        if command -v "$kandidat" >/dev/null 2>&1 && vyhovuje "$kandidat"; then
+            PYTHON="$(command -v "$kandidat")"
+            break
+        fi
+    done
+    if [ -z "$PYTHON" ] || ! "$PYTHON" -m venv "$VENV"; then
+        rm -rf "$VENV"
+        if ! vlastni_python || ! "$VLASTNI/bin/python3" -m venv "$VENV"; then
+            echo "CHYBA: Nepodařilo se připravit Python. Zkontroluj internet a spusť to znovu."
+            exit 1
+        fi
+    fi
+fi
+
+"$VENV/bin/python" "$SLOZKA/instalace.py" "$@"
+VYSLEDEK=$?
+[ "$VYSLEDEK" -eq 0 ] && echo "Aplikaci spustíš přes ./Spustit.sh"
+exit "$VYSLEDEK"

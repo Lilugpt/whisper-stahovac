@@ -4,7 +4,7 @@ Whisper Stahovač & Přepisovač — samostatný přenositelný balíček (Linux
 """
 
 APP_NAME = "Whisper Stahovač"
-APP_VERSION = "4.0.0"
+APP_VERSION = "4.1.0"
 
 from .paths import (  # noqa: E402,F401
     AUDIO_FORMATS,

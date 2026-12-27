@@ -80,12 +80,13 @@ class AutoUpdaterThread(QThread):
         py_exe = get_cli_python()
         self.log_signal.emit("🔄 Auto-updater: kontroluji aktualizace (yt-dlp…)")
         updated, failed = [], []
-        for pip_name, module_name in AUTO_UPDATE_PACKAGES:
+        for requirement, module_name in AUTO_UPDATE_PACKAGES:
+            pip_name = requirement.split("[", 1)[0]
             if pip_name != "yt-dlp" and importlib.util.find_spec(module_name) is None:
                 continue
             try:
                 ver_before = self._get_version(py_exe, pip_name)
-                cmd = [py_exe, "-m", "pip", "install", "--upgrade", pip_name]
+                cmd = [py_exe, "-m", "pip", "install", "--upgrade", requirement]
                 if pip_name in NO_DEPS_UPDATE:
                     # KRITICKÉ: openai-whisper táhne torch. Bez --no-deps by pip přepsal CUDA torch CPU verzí!
                     cmd.append("--no-deps")

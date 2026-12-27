@@ -1,6 +1,8 @@
-# Základní závislosti pro GUI, stahování médií a integrovaný přehrávač (Linux + Windows)
+# Základní závislosti: okno aplikace, stahování médií a přehrávač (Linux + Windows)
 PyQt6>=6.5.0
-yt-dlp>=2025.1.1
+# default = yt-dlp-ejs a certifikáty, deno = pomocník, který YouTube vyžaduje, curl-cffi = weby hlídající prohlížeč
+yt-dlp[default,curl-cffi,deno]>=2026.12.12
 imageio-ffmpeg>=0.5.1
-curl_cffi>=0.7.0
 tqdm>=4.66.0
+# Knihovny Visual C++ (msvcp140.dll), které na čerstvých Windows chybí a PyTorch je potřebuje
+msvc-runtime>=14.40; sys_platform == "win32"
