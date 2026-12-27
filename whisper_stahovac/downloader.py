@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from .modely import StahovaniZastaveno, stahni_model
 from .paths import (
     MEDIA_EXTS,
     PLAYER_VIDEO_EXTS,
@@ -109,6 +110,21 @@ def _remove_dir_if_empty(folder) -> bool:
     except OSError:
         pass
     return False
+
+
+def load_audio_hidden(path: str):
+    """Načte zvuk pro Whisper stejně jako whisper.load_audio, ale na Windows bez problikávajícího
+    černého okna (aplikace tam běží přes pythonw.exe) a vždy s ffmpeg, který si aplikace našla."""
+    import numpy as np  # type: ignore
+
+    cmd = [
+        get_ffmpeg_exe() or "ffmpeg", "-nostdin", "-threads", "0", "-i", str(path),
+        "-f", "s16le", "-ac", "1", "-acodec", "pcm_s16le", "-ar", "16000", "-",
+    ]
+    r = subprocess.run(cmd, capture_output=True, **SUBPROCESS_FLAGS)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.decode("utf-8", errors="replace")[-2000:] or "ffmpeg nenačetl zvuk")
+    return np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768.0
 
 
 def _friendly_transcribe_error(source: str, err: Exception) -> str:
@@ -239,6 +255,10 @@ class TranscribeWorker(QThread):
     item_finished_signal = pyqtSignal(str, bool)
     yt_client_succeeded = pyqtSignal(str)
 
+    _YT_RADA = (
+        "   💡 YouTube teď tohle video nepustil. Zkus to za pár minut znovu, "
+        "nebo v nabídce Cookies vyber prohlížeč, ve kterém jsi na YouTube přihlášený."
+    )
     _BOT_KEYWORDS = (
         "sign in to confirm", "confirm you", "not a bot", "cookies",
         "rate limit", "http error 429", "http error 403",
@@ -418,6 +438,14 @@ class TranscribeWorker(QThread):
                 load_kwargs: Dict[str, Any] = {"device": device}
                 if download_root:
                     load_kwargs["download_root"] = download_root
+
+                def _prubeh_modelu(mam: int, celkem: int):
+                    if celkem:
+                        self.progress_signal.emit(
+                            mam * 100.0 / celkem, f"model {mam / 1e6:.0f} z {celkem / 1e6:.0f} MB", "")
+
+                stahni_model(model_size, download_root, _prubeh_modelu, lambda: self.stop_flag)
+                self.progress_signal.emit(0.0, "", "")
                 try:
                     self.whisper_model = whisper.load_model(model_size, **load_kwargs)
                 except Exception as le:
@@ -437,7 +465,12 @@ class TranscribeWorker(QThread):
             self.log("   💡 Zavři aplikaci a spusť ji znovu přes Spustit, chybějící části se doinstalují samy.")
             self.log("   Nebo odškrtni TXT/SRT/VTT/JSON a jen stahuj.")
             return
+        except StahovaniZastaveno:
+            self.progress_signal.emit(0.0, "", "")
+            self.log("⏹ Stahování modelu zastaveno. Příště naváže tam, kde skončilo.")
+            return
         except Exception as e:
+            self.progress_signal.emit(0.0, "", "")
             self.log(f"❌ Chyba načtení Whisperu: {e}")
             return
 
@@ -572,7 +605,7 @@ class TranscribeWorker(QThread):
                     _tqdm_mod.tqdm = _WhisperProgress
                     try:
                         result = self.whisper_model.transcribe(
-                            str(actual_audio),
+                            load_audio_hidden(actual_audio),
                             language=lang_param,
                             verbose=False,
                             fp16=self._whisper_fp16,
@@ -825,6 +858,8 @@ class TranscribeWorker(QThread):
                 return {"folder": video_folder, "video_path": None, "audio_path": None}
             except Exception as e:
                 self.log(f"   ⚠️ Video chyba: {str(e)[:200]}")
+                if is_youtube and any(k in str(e).lower() for k in self._BOT_KEYWORDS):
+                    self.log(self._YT_RADA)
 
         audio_files: List[str] = []
         video_had_no_audio = False
@@ -899,6 +934,8 @@ class TranscribeWorker(QThread):
                 self.progress_signal.emit(0.0, "", "")
             except Exception as e:
                 self.log(f"   ⚠️ Audio chyba: {str(e)[:200]}")
+                if is_youtube and any(k in str(e).lower() for k in self._BOT_KEYWORDS):
+                    self.log(self._YT_RADA)
 
         found_videos: List[str] = []
         if video_folder and os.path.exists(video_folder):

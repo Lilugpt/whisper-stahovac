@@ -27,7 +27,8 @@ echo.
 
 set "SLOZKA_PY=%~dp0python-win"
 set "PY=%SLOZKA_PY%\python.exe"
-set "DOCASNA=%~dp0python-win.tmp"
+rem Schvalne kratka relativni cesta: curl a tar si neporadi s hacky v nazvu slozky (C:\Users\Jiri s hacky)
+set "DOCASNA=python-win.tmp"
 
 if not exist "%PY%" goto :stahnout_python
 "%PY%" -c "import ssl, ctypes, ensurepip" >nul 2>&1
@@ -43,7 +44,7 @@ call :pripravit_docasnou || goto :nejde_zapsat
 call :stahnout "https://www.nuget.org/api/v2/package/python/3.13.17" "%DOCASNA%\python.zip" dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5
 if errorlevel 1 goto :python_zaloha
 call :rozbalit "%DOCASNA%\python.zip"
-if exist "%DOCASNA%\tools\python.exe" move "%DOCASNA%\tools" "%SLOZKA_PY%" >nul
+call :presunout "%DOCASNA%\tools"
 if exist "%PY%" goto :python_hotovo
 
 :python_zaloha
@@ -53,7 +54,7 @@ call :pripravit_docasnou || goto :nejde_zapsat
 call :stahnout "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18+20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz" "%DOCASNA%\python.tar.gz" 8eeb270d51cc9cd544cb6c314719f170b251859b61016ec7915494d016ef5932
 if errorlevel 1 goto :nejde_python
 call :rozbalit "%DOCASNA%\python.tar.gz"
-if exist "%DOCASNA%\python\python.exe" move "%DOCASNA%\python" "%SLOZKA_PY%" >nul
+call :presunout "%DOCASNA%\python"
 if not exist "%PY%" goto :nejde_python
 
 :python_hotovo
@@ -73,7 +74,22 @@ exit /b %VYSLEDEK%
 :pripravit_docasnou
 if exist "%DOCASNA%" rmdir /s /q "%DOCASNA%"
 mkdir "%DOCASNA%" 2>nul
-if not exist "%DOCASNA%" exit /b 1
+if exist "%DOCASNA%" exit /b 0
+ping -n 4 127.0.0.1 >nul
+mkdir "%DOCASNA%" 2>nul
+if exist "%DOCASNA%" exit /b 0
+exit /b 1
+
+:presunout
+rem Antivirus muze cerstve rozbalene soubory chvili drzet, proto vic pokusu a nakonec kopie
+if not exist "%~1\python.exe" exit /b 1
+for %%P in (1 2 3 4) do if not exist "%PY%" call :presunout_pokus "%~1"
+if not exist "%PY%" xcopy "%~1" "%SLOZKA_PY%" /e /i /q /y >nul
+exit /b 0
+
+:presunout_pokus
+move "%~1" "%SLOZKA_PY%" >nul 2>&1
+if not exist "%PY%" ping -n 3 127.0.0.1 >nul
 exit /b 0
 
 :stahnout

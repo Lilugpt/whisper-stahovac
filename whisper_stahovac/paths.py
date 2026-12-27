@@ -51,7 +51,9 @@ PLAYER_VIDEO_EXTS = {
 }
 
 # Pořadí ROZHODUJE o kvalitě YouTube formátů!
-YT_CLIENTS = ("web_embedded", "android", "ios", "visionos", "mweb", "web")
+# "default" = cesty, které si volí samo yt-dlp a s každou aktualizací je mění podle YouTube.
+# Pevně daný seznam časem zastará, proto je až jako záloha.
+YT_CLIENTS = ("default", "visionos", "android_vr", "web_embedded", "android", "ios", "mweb", "web")
 AUTO_UPDATE_PACKAGES = [
     # S doplňky: yt-dlp-ejs musí mít přesně verzi, kterou nový yt-dlp čeká
     ("yt-dlp[default,curl-cffi,deno]", "yt_dlp"),
@@ -421,10 +423,12 @@ def zajisti_certifikaty() -> None:
         import ssl
         import certifi  # type: ignore
         puvodni = ssl._create_default_https_context
+        # Obsah místo cesty: složka s háčky (C:\\Users\\Jiří) pak nemůže vadit
+        certifikaty = Path(certifi.where()).read_text(encoding="utf-8")
 
         def _kontext(*args, **kwargs):
             ctx = puvodni(*args, **kwargs)
-            ctx.load_verify_locations(cafile=certifi.where())
+            ctx.load_verify_locations(cadata=certifikaty)
             return ctx
 
         ssl._create_default_https_context = _kontext

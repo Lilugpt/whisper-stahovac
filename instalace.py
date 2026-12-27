@@ -35,8 +35,12 @@ VERZE_INSTALACE = 1
 ZAZNAM = SLOZKA / "instalace.log"
 WINDOWS = sys.platform == "win32"
 VYCHOZI_MODEL = "small"
+VELIKOST_MODELU = 483_617_219
 
 TORCH_INDEX = "https://download.pytorch.org/whl/"
+# Vyzkoušené verze pro jednotlivá sestavení; když zmizí, vezme se nejnovější
+TORCH_VERZE = {"cpu": "2.16.0", "cu126": "2.14.1", "cu128": "2.11.0"}
+VC_REDIST = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 ZAKLADNI_MODULY = ("PyQt6", "yt_dlp", "yt_dlp_ejs", "imageio_ffmpeg", "deno", "certifi", "tqdm")
 WHISPER_MODULY = ("torch", "whisper")
 
@@ -335,7 +339,8 @@ SYSTEMOVE_BALICKY = {
     "dnf": ("dnf install -y", "xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil "
             "libxkbcommon-x11 mesa-libEGL mesa-libGL dbus-libs fontconfig pulseaudio-libs krb5-libs libva libXrandr"),
     "zypper": ("zypper --non-interactive install", "libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 "
-               "libxcb-render-util0 libxkbcommon-x11-0 Mesa-libEGL1 Mesa-libGL1 libpulse0 krb5 libva2 libva-drm2 libva-x11-2 libxrandr2"),
+               "libxcb-render-util0 libxkbcommon-x11-0 Mesa-libEGL1 Mesa-libGL1 libpulse0 krb5 libva2 libva-drm2 libva-x11-2 libXrandr2 libfontconfig1 "
+               "libgthread-2_0-0 libxcb-shape0"),
     "pacman": ("pacman -S --needed --noconfirm", "xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms "
                "xcb-util-renderutil libxkbcommon-x11 libglvnd fontconfig libpulse krb5 libva libxrandr"),
 }
@@ -358,7 +363,21 @@ def doplnit_systemove_knihovny() -> bool:
         predpona = [] if root else ["sudo"]
         if spravce == "apt-get":
             subprocess.call([*predpona, "apt-get", "update", "-qq"])
-        subprocess.call([*predpona, *prikaz.split(), *balicky.split()])
+        if subprocess.call([*predpona, *prikaz.split(), *balicky.split()]) != 0:
+            # Stačí jeden přejmenovaný balíček a správce odmítne celý seznam; zkus je po jednom
+            for balicek in balicky.split():
+                subprocess.call([*predpona, *prikaz.split(), balicek],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if spravce in ("dnf", "zypper"):
+            # Názvy balíčků se liší, ale tyhle systémy umí najít balíček podle chybějícího souboru.
+            # Víc kol: nově doplněná knihovna může potřebovat další.
+            for _ in range(3):
+                chybi, _okno = chybejici_knihovny_qt()
+                for knihovna in chybi:
+                    subprocess.call([*predpona, *prikaz.split(), f"{knihovna}()(64bit)"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if not chybi:
+                    break
         break
     else:
         rekni("   Doplň je prosím správcem balíčků svého systému.")
@@ -402,6 +421,34 @@ def zkontroluj() -> int:
 
 # ---------------------------------------------------------------- vlastní instalace
 
+def doinstaluj_visual_c() -> bool:
+    """Poslední možnost na Windows: oficiální knihovny Visual C++ přímo do systému. Běžně nejsou potřeba,
+    aplikace má vlastní (msvc-runtime), ale na poškozených nebo hodně starých Windows pomůžou."""
+    if not WINDOWS:
+        return False
+    rekni("   Zkouším ještě knihovny Visual C++ od Microsoftu. Windows se zeptají na povolení, klikni na Ano.")
+    soubor = SLOZKA / "vc_redist.x64.exe"
+    kod = ("import urllib.request, sys; sys.path.insert(0, '.')\n"
+           "from whisper_stahovac.paths import zajisti_certifikaty\nzajisti_certifikaty()\n"
+           f"urllib.request.urlretrieve({VC_REDIST!r}, {str(soubor)!r})")
+    try:
+        if not zkus(kod)[0]:
+            return False
+        # Start-Process -Verb RunAs zobrazí dotaz Windows na povolení správce
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "$p = Start-Process -FilePath $env:WS_VC -ArgumentList '/install','/passive','/norestart' "
+             "-Verb RunAs -Wait -PassThru; exit $p.ExitCode"],
+            env={**_prostredi(), "WS_VC": str(soubor)}, timeout=900)
+        do_zaznamu(f"  vc_redist, kód {r.returncode}")
+        return r.returncode in (0, 1638, 3010)  # 1638 = novější už je, 3010 = hotovo, chce restart
+    except (OSError, subprocess.TimeoutExpired) as chyba:
+        do_zaznamu(f"  vc_redist: {chyba}")
+        return False
+    finally:
+        soubor.unlink(missing_ok=True)
+
+
 def instaluj_whisper() -> bool:
     karta = grafika()
     if karta:
@@ -421,7 +468,10 @@ def instaluj_whisper() -> bool:
         if importlib.util.find_spec("torch"):
             pip("uninstall", "-y", "torch")
         rekni(f"   Stahuji PyTorch ({'asi 2,5 GB' if cuda else 'asi 200 MB'})...")
-        if nainstaluj("torch", index=TORCH_INDEX + index) and zkus_torch(cuda):
+        zdroj = TORCH_INDEX + index
+        stazeno = (nainstaluj(f"torch=={TORCH_VERZE[index]}", index=zdroj, pokusu=2)
+                   or nainstaluj("torch", index=zdroj, jen_overene=False))
+        if stazeno and (zkus_torch(cuda) or (not cuda and doinstaluj_visual_c() and zkus_torch(cuda))):
             rekni(f"   OK     PyTorch běží: {kde}")
             break
         rekni(f"   PyTorch pro {kde} tady nefunguje." + (" Zkusím procesor." if cuda else ""))
@@ -440,6 +490,8 @@ sys.path.insert(0, '.')
 from whisper_stahovac.paths import get_whisper_download_root, init_runtime_environment
 init_runtime_environment()
 import torch, whisper
+from whisper_stahovac.modely import stahni_model
+stahni_model(MODEL, get_whisper_download_root(MODEL))
 kde = 'cuda' if torch.cuda.is_available() else 'cpu'
 def nacti(kde):
     m = whisper.load_model(MODEL, device=kde, download_root=get_whisper_download_root(MODEL))
@@ -451,6 +503,39 @@ except Exception:
         raise
     nacti('cpu')
 """
+
+
+def stahni_a_vyzkousej_model() -> bool:
+    """Stáhne výchozí model a zkusí s ním přepis. Ukazuje procenta, aby okno nevypadalo zaseknuté."""
+    soubor = SLOZKA / "models" / "whisper" / f"{VYCHOZI_MODEL}.pt"
+    cast = soubor.with_name(soubor.name + ".part")  # nedotažený, viz whisper_stahovac/modely.py
+    vystup = Path(sys.prefix) / "zkouska-modelu.log"
+    hotove_od_zacatku = soubor.is_file() and soubor.stat().st_size >= VELIKOST_MODELU
+    try:
+        with open(vystup, "w", encoding="utf-8") as cil:
+            proces = subprocess.Popen(
+                [sys.executable, "-c", ZKOUSKA_MODELU.replace("MODEL", repr(VYCHOZI_MODEL))],
+                stdout=cil, stderr=subprocess.STDOUT, env=_prostredi(), cwd=str(SLOZKA))
+            ukazano, minule = False, -1
+            while proces.poll() is None:
+                time.sleep(0.5)
+                velikost = next((s.stat().st_size for s in (soubor, cast) if s.is_file()), 0)
+                if hotove_od_zacatku or velikost in (0, minule):
+                    continue
+                minule, ukazano = velikost, True
+                print(f"\r      {min(100, velikost * 100 // VELIKOST_MODELU):3d} %  "
+                      f"({_megabajty(velikost)} z {_megabajty(VELIKOST_MODELU)})   ", end="", flush=True)
+                if velikost >= VELIKOST_MODELU:
+                    print("\n   Staženo, zkouším přepis...", flush=True)
+                    hotove_od_zacatku, ukazano = True, False
+            if ukazano:
+                print(flush=True)
+        do_zaznamu(f"  zkouška modelu, kód {proces.returncode}: "
+                   + vystup.read_text(encoding="utf-8", errors="replace").replace("\r", "\n")[-1500:])
+        return proces.returncode == 0
+    except OSError as chyba:
+        do_zaznamu(f"  zkouška modelu: {chyba}")
+        return False
 
 
 def hlavni(bez_whisper: bool) -> int:
@@ -505,7 +590,7 @@ def hlavni(bez_whisper: bool) -> int:
         return 3
 
     rekni(f"[4/4] Stahuji model pro přepis '{VYCHOZI_MODEL}' (asi 480 MB) a zkouším ho")
-    model_ok, _ = zkus(ZKOUSKA_MODELU.replace("MODEL", repr(VYCHOZI_MODEL)), limit=3600)
+    model_ok = stahni_a_vyzkousej_model()
     rekni("   OK     přepis řeči vyzkoušen" if model_ok else
           "   Model se teď nestáhl nebo nerozběhl. Aplikace ho zkusí stáhnout při prvním přepisu.")
     uloz_znacku(whisper="ok", model=model_ok, chybi=chybi)

@@ -4,6 +4,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from whisper_stahovac import downloader as dl
 
@@ -62,6 +63,34 @@ class TestFriendlyTranscribeError(unittest.TestCase):
         msg = dl._friendly_transcribe_error("a.wav", err)
         self.assertIn("první řádek chyby", msg)
         self.assertLess(len(msg), 300)
+
+
+class TestLoadAudioHidden(unittest.TestCase):
+    def test_reads_audio_without_console_window(self):
+        import tempfile
+        import wave
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "zvuk s háčky.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(b"\x00\x40" * 16000)
+            real_run = dl.subprocess.run
+            seen = {}
+
+            def spy(cmd, **kwargs):
+                seen.update(kwargs)
+                kwargs.pop("hidden", None)
+                return real_run(cmd, **kwargs)
+
+            with patch.dict(dl.SUBPROCESS_FLAGS, {"hidden": True}), patch.object(dl.subprocess, "run", side_effect=spy):
+                audio = dl.load_audio_hidden(str(path))
+            self.assertTrue(seen.get("hidden"), "chybí příznak, který na Windows skryje černé okno")
+            self.assertEqual(len(audio), 16000)
+            self.assertAlmostEqual(float(audio[500]), 0.5, places=2)
+            with self.assertRaises(RuntimeError):
+                dl.load_audio_hidden(str(Path(folder) / "neni.wav"))
 
 
 if __name__ == "__main__":

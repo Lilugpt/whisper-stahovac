@@ -122,6 +122,8 @@ class PortablePathsTests(unittest.TestCase):
         self.assertEqual(ordered[0], "visionos")
         self.assertEqual(set(ordered), set(paths.YT_CLIENTS))
         self.assertEqual(paths.get_ordered_yt_clients("unknown_client"), paths.YT_CLIENTS)
+        # Bez naučené cesty musí být první ta, kterou udržuje samo yt-dlp
+        self.assertEqual(paths.get_ordered_yt_clients("")[0], "default")
 
     def test_browser_cookie_tuple(self):
         self.assertIsNone(downloader.browser_cookie_tuple("Žádné"))

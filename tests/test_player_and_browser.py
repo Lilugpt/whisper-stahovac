@@ -448,7 +448,7 @@ class DownloadEngineTests(unittest.TestCase):
                 worker,
                 "download_video_url",
                 return_value={"folder": folder, "audio_path": str(t1), "audio_files": [str(t1), str(t2)]},
-            ):
+            ), patch.object(downloader, "load_audio_hidden", side_effect=lambda cesta: cesta):
                 worker.run()
             self.assertEqual(transcribed, ["Track1.mp3", "Track2.mp3"])
             self.assertEqual(finished, [2])
